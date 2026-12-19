@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <ApplicationIcon>QiMo.ico</ApplicationIcon>
+    <PlatformTarget>x64</PlatformTarget>
+    <StartupObject>QiMo.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Launcher.cs" />
+    <Compile Remove=".local\**\*.cs" />
+    <None Update="lib\markdig-license.txt" TargetPath="markdig-license.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="lib\sd.zip" TargetPath="sd.zip" CopyToOutputDirectory="PreserveNewest" />
+    <Reference Include="Markdig" HintPath="lib\Markdig.dll" Private="true" />
+  </ItemGroup>
+</Project>
