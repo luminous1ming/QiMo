@@ -4,8 +4,8 @@ partial class Desk:Window {
     readonly Settings cfg=Settings.Read();
     readonly Machine hw=new();
     readonly Engine engine=new();
-    readonly string[] pages={"模型推荐","本地模型","本地对话","下载与设置","在线模型市场","生图与视频"};
-    readonly string[] glyphs={"discover","cube","chat","settings","store","photo"};
+    readonly string[] pages={"模型推荐","本地模型","本地对话","下载与设置","在线模型市场","生图与视频","语音操作"};
+    readonly string[] glyphs={"discover","cube","chat","settings","store","photo","mic"};
     string filter="全部",notice="",network="",phase="";
     int page;
     bool failed=false,shuttingDown=false,probing=false;
@@ -18,8 +18,9 @@ partial class Desk:Window {
     Border meter;
     Grid shell=new();
     ScrollViewer outer,conversation;
-    public Desk(){
-        Title="栖模   ·   QiMo";Background=B(Paper);FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI");FontSize=14;
+    public Desk(string testDirectory=null){
+        if(testDirectory!=null)cfg.WakeEnabled=false; // Isolated checks never start a live microphone.
+        Title="栖模   ·   QiMo 1.2  ·  语音预览";Background=B(Paper);FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI");FontSize=14;
         TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);UseLayoutRounding=true;
         var area=SystemParameters.WorkArea;
         Width=Math.Min(1180,area.Width*.94);Height=Math.Min(824,area.Height*.93);MinWidth=900;MinHeight=550;
@@ -34,7 +35,8 @@ partial class Desk:Window {
         }catch{}
         hw.Refresh(cfg);
         Content=shell;Render();
-        Closing+=(o,e)=>{shuttingDown=true;CancelMarket();download?.Cancel();mediaTask?.Cancel();reply?.Cancel();loading?.Cancel();engine.Dispose();};
+        SourceInitialized+=(o,e)=>InitVoice();
+        Closing+=(o,e)=>{shuttingDown=true;CloseVoice();CancelMarket();download?.Cancel();mediaTask?.Cancel();reply?.Cancel();loading?.Cancel();engine.Dispose();};
     }
     public static string Friendly(Exception e) => e is OperationCanceledException?"连接超时，请稍后重试。":e.Message;
     void Warn(string s)=>MessageBox.Show(this,s,"栖模",MessageBoxButton.OK,MessageBoxImage.Information);
@@ -43,6 +45,7 @@ partial class Desk:Window {
     void Go(int p){
         if(reply!=null){if(p!=2)Warn("请先停止本次生成，再切换页面。");return;}
         if(loading!=null){Warn("请等待加载完成，或先取消加载。");return;}
+        if(page==6 && p!=6)CancelVoice();
         page=p;
         if(p==5)hw.Refresh(cfg);
         if(p==4 && !marketLoaded && catalogJob==null){_=LoadMarket(false);return;}
@@ -50,10 +53,10 @@ partial class Desk:Window {
     }
     void Refresh(){hw.Refresh(cfg);if(download==null){network="";counts="";if(active==null)notice="";}Render(true);}
     void Render(bool keep=false) {
-        if(shuttingDown)return;
+        if(shuttingDown || reply!=null)return;
         double scroll=keep?outer?.VerticalOffset??0:0;
         taskNote=null;meter=null;
-        var main=page switch {0=>Home(),1=>Library(),2=>ChatRoom(),4=>Market(),5=>Studio(),_=>Options()};
+        var main=page switch {0=>Home(),1=>Library(),2=>ChatRoom(),4=>Market(),5=>Studio(),6=>VoicePage(),_=>Options()};
         outer=page==2?null:Scroll(main.Gap(30,25,30,28));
         shell.Children.Clear();shell.Children.Add(Row("194 *",Sidebar(),(UIElement)outer??main.Gap(30,25,30,26)));
         if(scroll>0)outer?.ScrollToVerticalOffset(scroll);
@@ -61,12 +64,14 @@ partial class Desk:Window {
     FrameworkElement Sidebar(){
         var nav=V(H(Logo(),V(Txt("栖模",20,Ink,true),Txt("Q I M O",10,Dim,true)).Gap(10)).Gap(9,0,0,22));
         nav.Children.Add(Txt("工作台",12,Muted).Gap(13,0,0,9));
-        foreach(int i in new[]{0,4,1,2,5,3}){
+        foreach(int i in new[]{0,4,1,2,6,5,3}){
             int p=i;
             var b=Btn(pages[i]+(i==5&&mediaTask!=null?"  ···":""),()=>Go(p),page==i?"active":"flat",glyphs[i],15,14,10);
             b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Gap(0,0,0,5);nav.Children.Add(b);
         }
         var bottom=V();
+        wakeNav=Txt("语音唤醒 · "+wakeState,12,Teal,true);
+        if(cfg.WakeEnabled)bottom.Children.Add(H(Ico("mic",Teal,16),wakeNav.Gap(7)).Gap(6,0,0,12));
         if(engine.Ready || loading!=null)bottom.Children.Add(V(H(Dot(),Txt(loading!=null?"正在加载":"模型运行中",12,Teal,true).Gap(7)),
             Txt(loading!=null?phase:engine.Name,12,Dim).Gap(0,6)).Gap(10,0,6,20));
         if(active!=null && download!=null)bottom.Children.Add(Btn("查看下载进度",()=>Go(3),"soft","download",12,8,9).Gap(0,0,0,15));

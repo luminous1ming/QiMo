@@ -192,7 +192,8 @@ sealed class Direct : IDisposable {
                 if(r.StatusCode==HttpStatusCode.PartialContent) {
                     if(cr==null || cr.Unit!="bytes" || cr.Length!=m.Size || cr.From!=offset || cr.To!=(end??(m.Size-1)))
                         throw new IOException("文件长度或续传位置与目录不符，已中止。");
-                } else if(r.StatusCode!=HttpStatusCode.OK || offset!=0 || end.HasValue || r.Content.Headers.ContentLength!=m.Size)
+                } else if(r.StatusCode!=HttpStatusCode.OK || offset!=0 || end.HasValue ||
+                    (r.Content.Headers.ContentLength!=m.Size && !(VoicePack.Files.Contains(m) && r.Content.Headers.ContentLength==null)))
                     throw new IOException("服务器不支持本次分段请求，已停止以避免重复下载。");
                 if(r.Content.Headers.ContentLength is long len && len!=(end??(m.Size-1))-offset+1)
                     throw new IOException("响应大小异常，已停止。");
@@ -239,7 +240,8 @@ sealed class Direct : IDisposable {
         if(new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace < (m.Size-off)+536870912L)throw new IOException("磁盘空间不足，请更换目录。");
         progress?.Report(new(off,m.Size,0,"验证直连"));
         if(off<m.Size) {
-            await Probe(m,ct).ConfigureAwait(false);
+            // The pinned ASR vocabulary may be served as a single, unframed HTTPS response.
+            if(!VoicePack.Files.Contains(m))await Probe(m,ct).ConfigureAwait(false);
             using var r=await Open(m,off,null,ct).ConfigureAwait(false);
             using var input=await r.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using var output=new FileStream(part,FileMode.OpenOrCreate,FileAccess.Write,FileShare.Read,262144,true);
@@ -260,6 +262,8 @@ sealed class Direct : IDisposable {
                 }
                 if(check.ElapsedMilliseconds>3000){ Check();check.Restart(); }
             }
+            if(r.Content.Headers.ContentLength==null && await input.ReadAsync(b.AsMemory(0,1),timeout.Token)!=0)
+                throw new IOException("响应超出文件的预期长度。");
             await output.FlushAsync(ct).ConfigureAwait(false);
         }
         progress?.Report(new(m.Size,m.Size,0,"正在校验 SHA-256"));

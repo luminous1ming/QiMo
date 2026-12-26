@@ -9,6 +9,11 @@ sealed class Settings {
     public string Mode {get;set;}="自动";
     public int Context {get;set;}=4096;
     public string Interface {get;set;}="";
+    public bool VoiceHotkey {get;set;}=true;
+    public bool VoiceDirect {get;set;}=true;
+    public bool WakeEnabled {get;set;}
+    public bool VisionEnabled {get;set;}=true;
+    public bool WindowsSpeech {get;set;}
     public List<string> Imported {get;set;}=new();
     public List<Model> Added {get;set;}=new();
     public IEnumerable<Model> Catalog()=>Added.Concat(Model.All).DistinctBy(x=>x.File,StringComparer.OrdinalIgnoreCase);

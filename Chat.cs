@@ -55,6 +55,7 @@ partial class Desk {
     async Task Send(){
         string question=input.Text.Trim();
         if(question=="" || reply!=null)return;
+        if(activeVoice || pending!=null){Warn("请先完成或取消当前语音操作。");return;}
         var c=reply=new();
         if(history.Count==0)bubbles.Children.Clear();
         input.Clear();send.Content=Txt("停止",14,"White",true);

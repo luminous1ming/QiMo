@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace QiMo;
 
 record Turn(string role,string content);
-sealed class Engine : IDisposable {
+sealed partial class Engine : IDisposable {
     Process child;
     IntPtr job;
     HttpClient api;
@@ -36,35 +36,49 @@ sealed class Engine : IDisposable {
         if(!path.EndsWith(".gguf",StringComparison.OrdinalIgnoreCase) || Encoding.ASCII.GetString(head,0,4)!="GGUF" ||
            BitConverter.ToUInt32(head,4) is not (2 or 3))throw new IOException("请选择有效的 GGUF v2 或 v3 模型文件。");
     }
-    public async Task Start(string file,Settings s,Machine hw,Action<string> stage,CancellationToken ct) {
+    public async Task Start(string file,Settings s,Machine hw,Action<string> stage,CancellationToken ct,bool vision=false) {
         if(!Machine.IsLocal(file))throw new IOException("请选择本地磁盘上的 GGUF 文件。");
         Header(file);
         var spec=s.Catalog().FirstOrDefault(x=>x.File.Equals(Path.GetFileName(file),StringComparison.OrdinalIgnoreCase));
-        if(spec!=null) {
+        string projector=null;
+        if(vision){
+            var folder=VisionPack.Folder(s);
+            if(file!=Path.Combine(folder,VisionPack.Main.File))throw new IOException("视觉模型路径无效。");
+            stage("校验本地视觉模型");
+            await VisionPack.Ensure(s,null,null,ct);
+            projector=Path.Combine(folder,VisionPack.Projector.File);
+        }else if(spec!=null) {
             stage("核对模型 SHA-256");
             await Direct.Verify(spec,file,ct);
         }
         ct.ThrowIfCancellationRequested();
         Dispose();
         var app=s.FindEngine(s.Mode=="CPU");
+        // Newer LM Studio Vulkan packages can also run CPU-only with zero offloaded layers.
+        if(s.Mode=="CPU" && s.Engine=="" && (vision || Path.GetFileName(file).StartsWith("Nanbeige",StringComparison.OrdinalIgnoreCase)))
+            app=s.FindEngine(false);
         if(app=="")throw new IOException("未找到 llama-server.exe。请在设置中选择可信的本地引擎。");
         bool gpu=s.Mode!="CPU" && (File.Exists(Path.Combine(Path.GetDirectoryName(app),"ggml-vulkan.dll")) || s.Mode=="Vulkan");
         try{
-            await Boot(file,app,gpu,hw,s,stage,ct);
+            await Boot(file,app,gpu,hw,s,stage,ct,projector);
         }catch(Exception)when(!ct.IsCancellationRequested && gpu && s.Mode=="自动") {
             Dispose();stage("Vulkan 启动失败，尝试 CPU");
-            await Boot(file,app,false,hw,s,stage,ct);
+            await Boot(file,app,false,hw,s,stage,ct,projector);
         }
     }
-    async Task Boot(string file,string app,bool gpu,Machine hw,Settings s,Action<string> stage,CancellationToken ct) {
+    async Task Boot(string file,string app,bool gpu,Machine hw,Settings s,Action<string> stage,CancellationToken ct,string projector) {
         try {
             Status="正在加载";Device=gpu?"Vulkan":"CPU";FileName=file;log="";
             stage("正在加载到 "+Device);
             int port=Port();key=Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
             BaseUrl="http://127.0.0.1:"+port;
             var info=new ProcessStartInfo(app){WorkingDirectory=Path.GetDirectoryName(app),UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,StandardErrorEncoding=Encoding.UTF8,StandardOutputEncoding=Encoding.UTF8};
-            foreach(var arg in new[]{"-m",file,"--host","127.0.0.1","--port",port.ToString(),"-c",s.Context.ToString(),"-t",hw.Threads.ToString(),
+            foreach(var arg in new[]{"-m",file,"--host","127.0.0.1","--port",port.ToString(),"-c",projector==null?s.Context.ToString():"4096","-t",hw.Threads.ToString(),
                 "-np","1","-ngl",gpu?"99":"0","--no-webui","--offline","--api-key",key,"--jinja","-a","qimo"}) info.ArgumentList.Add(arg);
+            if(projector!=null){
+                foreach(var arg in new[]{"--mmproj",projector,"--no-warmup","--image-max-tokens","1024"})info.ArgumentList.Add(arg);
+                if(!gpu)info.ArgumentList.Add("--no-mmproj-offload");
+            }
             foreach(var k in info.Environment.Keys.Where(k=>k.StartsWith("LLAMA_ARG_",StringComparison.OrdinalIgnoreCase)).ToArray())info.Environment.Remove(k);
             child=new Process{StartInfo=info};
             void Capture(object sender,DataReceivedEventArgs e){

@@ -32,3 +32,7 @@ outputs/
 *.avi
 *.bin
 /.local/
+*.qvoice
+/lib/ort-*.txt
+/lib/speech-*.txt
+/lib/sherpa-*.txt

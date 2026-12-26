@@ -26,7 +26,7 @@ partial class Desk {
         if(Directory.Exists(cfg.Folder))dlg.InitialDirectory=cfg.Folder;
         if(dlg.ShowDialog(this)!=true)return;
         if(!Machine.IsLocal(dlg.FolderName)){Warn("请选择本地磁盘目录。");return;}
-        cfg.Folder=dlg.FolderName;Save();hw.Refresh(cfg);notice="";active=null;Render(true);
+        cfg.Folder=dlg.FolderName;Save();if(cfg.WakeEnabled)RestartWake();hw.Refresh(cfg);notice="";active=null;Render(true);
     }
     void SelectEngine(){
         var dlg=new OpenFileDialog{Title="选择可信的 llama-server.exe",Filter="llama.cpp 本地服务|llama-server.exe",CheckFileExists=true};
@@ -42,24 +42,26 @@ partial class Desk {
             Txt("自动模式优先使用可用的 Vulkan 引擎，启动失败时尝试 CPU。设置在下次启动模型时生效。",12.5,Dim,false,true).Gap(0,10)),
             "White",13,18,16,Rule);
     }
-    async Task Launch(string file) {
+    async Task Launch(string file,int destination=2) {
         if(loading!=null || reply!=null)return;
         if(generating){Warn("图片或视频正在生成，请先等待本次任务结束。");return;}
-        if(engine.Ready && engine.FileName==file){Go(2);return;}
+        if(engine.Ready && engine.FileName==file){Go(destination);return;}
         hw.Refresh(cfg);
         var spec=cfg.Catalog().FirstOrDefault(x=>x.File.Equals(Path.GetFileName(file),StringComparison.OrdinalIgnoreCase));
         if(spec!=null && hw.Fit(spec,cfg)>=2 && !Ask(Explain(spec)+"\n\n确认继续启动？","资源提示"))return;
         if(engine.Ready && !Ask("切换模型会释放当前模型，并清空本次对话。是否继续？","切换模型"))return;
+        CancelVoice();
         var src=loading=new();page=1;phase="正在准备";Render();
         try{
             await engine.Start(file,cfg,hw,msg=>{phase=msg;Render(true);},src.Token);
-            history.Clear();draft="";page=2;
+            history.Clear();draft="";page=destination;
         }catch(Exception e){if(!src.IsCancellationRequested && !shuttingDown)Warn(Friendly(e));}
         finally{src.Dispose();loading=null;hw.Refresh(cfg);Render();}
     }
     void Stop(){
         if(reply!=null){Warn("请先停止生成。");return;}
         if(history.Count>0 && !Ask("停止后将释放内存并清空当前对话。","停止模型"))return;
+        if(activeVoice || pending!=null)CancelVoice();
         engine.Dispose();history.Clear();draft="";hw.Refresh(cfg);Go(1);
     }
     FrameworkElement Library(){
