@@ -179,7 +179,7 @@ sealed class Direct : IDisposable {
             Check();
             if(!Allowed(uri,m.Via))throw new IOException("跳转超出所选来源的 HTTPS 域名范围，已阻止。");
             using var req=new HttpRequestMessage(HttpMethod.Get,uri);
-            req.Headers.UserAgent.ParseAdd("QiMo/1.2");
+            req.Headers.UserAgent.ParseAdd("QiMo/1.8");
             req.Headers.Range=new RangeHeaderValue(offset,end);
             req.Headers.AcceptEncoding.ParseAdd("identity");
             var r=await files.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);

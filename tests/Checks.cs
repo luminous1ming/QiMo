@@ -46,8 +46,27 @@ static partial class Tests {
         Expect(!VoicePlan.Suggest("算一下","CALCULATOR").Quick,"no quick llm");
         Expect(!VoicePlan.Parse("打开记事本，输入天气").Quick,"no quick type");
         string dir=Path.Combine(AppContext.BaseDirectory,"checks",Guid.NewGuid().ToString("N"));
+        var db=new ChatBook(dir);
+        var s1=new Session{ModelFile="test.gguf"};
+        s1.Messages.Add(new("user","怎样离线使用栖模？"));
+        s1.Messages.Add(new("assistant","本地模式可以离线使用。","测试助手"));
+        db.Save(s1);db.Save(s1);
+        string file=Directory.GetFiles(dir).Single();
+        Expect(!Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains("怎样离线使用栖模"),"encrypted");
+        var s2=new Session{ModelFile="test.gguf"};
+        s2.Messages.AddRange(new LineItem[]{new("user","请给我一份简短的周末出行清单。"),new("assistant","**出发前**\n\n- 看天气预报，带一把折叠伞。\n- 带好证件和充电器。","示例模型"),new("user","如果去爬山呢？"),new("assistant","再带一双防滑鞋、水和简便的补给。","示例模型")});
+        db.Save(s2);
+        var reopened=new ChatBook(dir);reopened.Load();
+        Expect(reopened.Items.Count==2,"restart");
+        Expect(reopened.Items.Single(s=>s.Matches("怎样离线")).Id==s1.Id,"search");
+        Expect(reopened.Items.Single(s=>s.Id==s2.Id).Context("继续").Count==5,"resume");
+        s1.Messages.Add(new("user","中断"));s1.Messages.Add(new("assistant","未完成","A",true));
+        Expect(s1.Context("继续").Count==3,"ignore partial pairs");
         _=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         new Desk(dir).CheckPages();
+        reopened.Delete(s1);reopened.Load();Expect(reopened.Items.Count==1,"delete");
+        File.WriteAllText(Path.Combine(dir,Guid.NewGuid().ToString("N")+".qchat"),"corrupt");
+        reopened.Load();Expect(reopened.Items.Count==1 && reopened.Warning!="","isolate corrupt");
         Console.WriteLine("PASS core checks "+count);
     }
     static void Speech(){
@@ -123,6 +142,10 @@ partial class Desk{
         Capture("voice",1160,775);Capture("voice-small",884,505);
         voiceBox.Text="删除文件";Tests.Expect(pending==null,"editing cancels");
         CheckVoicePreview(Capture);
+        Go(2);Capture("chats",1160,775);Capture("chats-small",884,505);
+        Tests.Expect(book.Items.Count==2,"chat list");var session=current;
+        SelectChat(new());Tests.Expect(current.Messages.Count==0 && book.Items.Count==2,"new keeps old");
+        SelectChat(session);Tests.Expect(current.Id==session.Id,"select");
         Close();
     }
 }

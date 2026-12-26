@@ -32,7 +32,7 @@ partial class Desk {
         string prompt=prompts[pack.Video?1:0].Trim();
         int seed=-1;
         if(create){
-            if(engine.Ready){Warn("请先保存需要的对话，在「本地对话」中点「停止模型」释放内存，再开始生成。");return;}
+            if(engine.Ready){Warn("请在「本地对话」中点「停止模型」释放内存，再开始生成。对话记录会保留。");return;}
             if(prompt.Length==0){Warn("请填写画面描述，或点击「填入示例」。");return;}
             if(seedText.Trim().Length>0 && (!int.TryParse(seedText.Trim(),out seed)||seed<0)){Warn("种子请输入 0 至 2147483647 的整数，留空使用随机种子。");return;}
             if(hw.Disk<.5){Warn("请先腾出至少 512 MiB 磁盘空间。");return;}

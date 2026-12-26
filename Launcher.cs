@@ -10,7 +10,7 @@ using Windows.Graphics.Imaging;
 [assembly: AssemblyTitle("栖模 · QiMo")]
 [assembly: AssemblyDescription("本地对话、语音操作、图像与视频生成工作台")]
 [assembly: AssemblyProduct("栖模")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 class Launcher {
     static byte[] Load(string name) {
         using(Stream input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))

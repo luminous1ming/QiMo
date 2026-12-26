@@ -48,7 +48,7 @@ static class MarketApi {
         var uri=new Uri(Root+(repo==""?"":"/"+repo)+"?"+query);
         if(!MetadataOnly(uri))throw new IOException("目录接口拒绝访问文件地址。");
         using var req=new HttpRequestMessage(HttpMethod.Get,uri);
-        req.Headers.UserAgent.ParseAdd("QiMo/1.2");req.Headers.Accept.ParseAdd("application/json");
+        req.Headers.UserAgent.ParseAdd("QiMo/1.8");req.Headers.Accept.ParseAdd("application/json");
         using var resp=await hub.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
         if(repo!="" && (int)resp.StatusCode is 301 or 302 or 307 or 308 && resp.Headers.Location!=null && depth<2){
             var dest=new Uri(uri,resp.Headers.Location);

@@ -10,7 +10,6 @@ partial class Desk:Window {
     int page;
     bool failed=false,shuttingDown=false,probing=false;
     string draft="";
-    readonly List<Turn> history=new();
     CancellationTokenSource download,loading,reply;
     Transfer progress;
     Model active;
@@ -18,9 +17,10 @@ partial class Desk:Window {
     Border meter;
     Grid shell=new();
     ScrollViewer outer,conversation;
-    public Desk(string testDirectory=null){
-        if(testDirectory!=null)cfg.WakeEnabled=false; // Isolated checks never start a live microphone.
-        Title="栖模   ·   QiMo 1.2  ·  语音预览";Background=B(Paper);FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI");FontSize=14;
+    public Desk(string historyDir=null){
+        if(historyDir!=null)cfg.WakeEnabled=false; // Isolated checks never start a live microphone.
+        book=new ChatBook(historyDir??Path.Combine(Settings.Home,"chats"));
+        Title="栖模   ·   QiMo 1.8";Background=B(Paper);FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI");FontSize=14;
         TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);UseLayoutRounding=true;
         var area=SystemParameters.WorkArea;
         Width=Math.Min(1180,area.Width*.94);Height=Math.Min(824,area.Height*.93);MinWidth=900;MinHeight=550;
@@ -36,7 +36,7 @@ partial class Desk:Window {
         hw.Refresh(cfg);
         Content=shell;Render();
         SourceInitialized+=(o,e)=>InitVoice();
-        Closing+=(o,e)=>{shuttingDown=true;CloseVoice();CancelMarket();download?.Cancel();mediaTask?.Cancel();reply?.Cancel();loading?.Cancel();engine.Dispose();};
+        Closing+=(o,e)=>{shuttingDown=true;PersistInterrupted();CloseVoice();CancelMarket();download?.Cancel();mediaTask?.Cancel();reply?.Cancel();loading?.Cancel();engine.Dispose();};
     }
     public static string Friendly(Exception e) => e is OperationCanceledException?"连接超时，请稍后重试。":e.Message;
     void Warn(string s)=>MessageBox.Show(this,s,"栖模",MessageBoxButton.OK,MessageBoxImage.Information);
@@ -78,7 +78,7 @@ partial class Desk:Window {
         bottom.Children.Add(Line());
         bottom.Children.Add(H(Ico("shield",Teal,17),Txt("模型下载仅限直连",12,Teal,true).Gap(6)).Gap(6,17,0,7));
         bottom.Children.Add(Txt(hw.Card==null?"等待连接物理网卡":hw.Card.Name+"  ·  "+(hw.Tun?"已检测到 TUN":"未检测到 TUN"),11.5,Muted).Gap(7));
-        bottom.Children.Add(Txt("QiMo    /    1.2",11,Muted).Gap(7,12));
+        bottom.Children.Add(Txt("QiMo    /    1.8",11,Muted).Gap(7,12));
         var panel=Box(Col("* a",Scroll(nav),bottom),"White",0,15,20,Rule);panel.BorderThickness=new(0,0,1,0);
         return panel;
     }

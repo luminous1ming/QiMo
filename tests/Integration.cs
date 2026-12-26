@@ -22,10 +22,13 @@ static partial class Tests {
         app.Startup+=async (s,e)=>{
             try{
                 var desk=new Desk(work);
-                await desk.IntegrationCheck();
+                var id=await desk.IntegrationCheck();
                 if(chain)await Desktop(desk);
                 desk.Close();
-                Console.WriteLine("Integrated voice preview and model checks passed.");
+                var next=new Desk(work);
+                await next.ResumeCheck(id);
+                next.Close();
+                Console.WriteLine("Integrated UI, speech, model, restart and chat passed.");
                 app.Shutdown(0);
             }catch(Exception ex){Console.Error.WriteLine(ex);app.Shutdown(1);}
         };
@@ -71,7 +74,7 @@ partial class Desk {
         Tests.Expect(pending==null && voiceState=="任务结果","spoken confirmation dispatch");
         CancelVoice();
     }
-    public async Task IntegrationCheck(){
+    public async Task<Guid> IntegrationCheck(){
         new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
         Console.WriteLine("Global shortcut registered: "+hotLive);
         cfg.WindowsSpeech=false;
@@ -88,5 +91,22 @@ partial class Desk {
         await PrepareVoice(null,null);
         Tests.Expect(pending is {Op:VoiceOp.Calculator,Inferred:true},"local plan");
         Console.WriteLine(voiceDetail);CancelVoice();
+        Go(2);input.Text="请只回答数字 42。";
+        await Send();
+        Tests.Expect(saveError=="" && current.Messages.Count==2 && current.Messages.Last().Role=="assistant","real history");
+        Console.WriteLine("First answer: "+current.Messages.Last().Body);
+        var id=current.Id;Stop();
+        Tests.Expect(current.Messages.Count==2 && current.Id==id && !engine.Ready,"unload");
+        return id;
+    }
+    public async Task ResumeCheck(Guid previous){
+        Go(2);
+        Tests.Expect(current.Id==previous && current.Messages.Count==2,"reopen without model");
+        using var timer=new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        var file=cfg.Files().First(f=>Path.GetFileName(f)==current.ModelFile);
+        await engine.Start(file,cfg,hw,Console.WriteLine,timer.Token);
+        Render();input.Text="把刚才回答的数字加 1，只回答结果。";await Send();
+        Tests.Expect(current.Messages.Count==4 && current.Id==previous && saveError=="","resume history");
+        Console.WriteLine("Continuation: "+current.Messages.Last().Body);
     }
 }

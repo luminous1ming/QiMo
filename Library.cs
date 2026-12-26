@@ -49,20 +49,19 @@ partial class Desk {
         hw.Refresh(cfg);
         var spec=cfg.Catalog().FirstOrDefault(x=>x.File.Equals(Path.GetFileName(file),StringComparison.OrdinalIgnoreCase));
         if(spec!=null && hw.Fit(spec,cfg)>=2 && !Ask(Explain(spec)+"\n\n确认继续启动？","资源提示"))return;
-        if(engine.Ready && !Ask("切换模型会释放当前模型，并清空本次对话。是否继续？","切换模型"))return;
+        if(engine.Ready && !Ask("将释放当前模型，已保存的对话可以继续查看和续聊。","切换模型"))return;
         CancelVoice();
         var src=loading=new();page=1;phase="正在准备";Render();
         try{
             await engine.Start(file,cfg,hw,msg=>{phase=msg;Render(true);},src.Token);
-            history.Clear();draft="";page=destination;
+            speed="";page=destination;
         }catch(Exception e){if(!src.IsCancellationRequested && !shuttingDown)Warn(Friendly(e));}
         finally{src.Dispose();loading=null;hw.Refresh(cfg);Render();}
     }
     void Stop(){
         if(reply!=null){Warn("请先停止生成。");return;}
-        if(history.Count>0 && !Ask("停止后将释放内存并清空当前对话。","停止模型"))return;
         if(activeVoice || pending!=null)CancelVoice();
-        engine.Dispose();history.Clear();draft="";hw.Refresh(cfg);Go(1);
+        engine.Dispose();speed="";hw.Refresh(cfg);Go(page==2?2:1);
     }
     FrameworkElement Library(){
         var top=TitleBlock(pages[1],"导入外部 GGUF 只记录路径，不复制文件。",

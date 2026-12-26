@@ -64,6 +64,7 @@ static class Kit {
     public static FrameworkElement Ico(string key,string color=Ink,double size=18) {
         string geo=key switch{
             "mic"=>"M9,5 A3,3 0 0 1 15,5 V11 A3,3 0 0 1 9,11 Z M5,10 V11 A7,7 0 0 0 19,11 V10 M12,18 V22 M8,22 H16",
+            "history"=>"M3,4 V10 H9 M3,10 A9,9 0 1 1 4,17 M12,7 V12 L16,14",
             "photo"=>"M3,4 H21 V20 H3 Z M3,17 L9,11 L13,15 L16,12 L21,17 M14,8 A1.5,1.5 0 1 0 17,8 A1.5,1.5 0 1 0 14,8",
             "video"=>"M3,5 H15 V19 H3 Z M15,10 L21,6 V18 L15,14",
             "discover"=>"M3,3 H10 V10 H3 Z M14,3 H21 V10 H14 Z M3,14 H10 V21 H3 Z M14,14 H21 V21 H14 Z",

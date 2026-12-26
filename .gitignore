@@ -32,6 +32,9 @@ outputs/
 *.avi
 *.bin
 /.local/
+chats/
+*.qchat
+*.qchat.tmp
 *.qvoice
 /lib/ort-*.txt
 /lib/speech-*.txt
