@@ -103,6 +103,8 @@ partial class Desk {
             cfg.VoiceDirect=false;
             await Say("右击");
             Tests.Expect(wakeStep==WakeStep.Confirm && Count(".right")==1,"preview when direct disabled");
+            Tests.Expect(toastRun.Visibility==Visibility.Collapsed && toastText.Text.Contains("保持鼠标不动")
+                && toastCount.Text!="","overlay cannot confirm with the mouse");
             await Say("取消");
             await Say("右击");
             await Say("确认执行");

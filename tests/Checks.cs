@@ -122,6 +122,7 @@ partial class Desk{
         Tests.Expect(!engine.Ready && voiceDetail=="打开 ChatGPT","no model needed");
         Capture("voice",1160,775);Capture("voice-small",884,505);
         voiceBox.Text="删除文件";Tests.Expect(pending==null,"editing cancels");
+        CheckVoicePreview(Capture);
         Close();
     }
 }

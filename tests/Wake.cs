@@ -83,6 +83,11 @@ partial class Desk {
         cfg.VoiceDirect=false;
         await Speak("你好栖模打开微信",rate:8);
         Tests.Expect(wakeStep==WakeStep.Confirm && pending?.Op==VoiceOp.WeChat,"fast wake and command preview");
+        Tests.Expect(voiceCount.Text==toastCount.Text && toastCount.Text!="" && toastRun.Visibility==Visibility.Visible,"same confirmation timer on both surfaces");
+        await Task.Delay(1150);
+        Tests.Expect(shownSeconds<ConfirmSeconds && shownSeconds>0 && voiceCount.Text==toastCount.Text,"countdown decreases");
+        voiceCancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Tests.Expect(wakeStep==WakeStep.Command && pending==null && voiceCount.Text=="" && toastCount.Text=="","cancel button keeps session");
         await Speak("结束");
         cfg.VoiceDirect=true;
         await Speak("你好栖模");
@@ -120,6 +125,8 @@ partial class Desk {
         messageTask=new WeChatRequest("测试联系人","测试正文");
         wechatAccount=new WindowRef((IntPtr)1,-1,-1,"test","mock");
         ArmWake(WakeStep.Confirm,wechatAccount);consentClock.Restart();
+        UpdateSpeech("发给测试联系人","测试正文");
+        Tests.Expect(!voiceRun.IsEnabled && toastRun.Visibility==Visibility.Collapsed && toastCount.Text!="","message cannot use ordinary confirmation");
         await Speak("确认发送",false);
         Tests.Expect(messageTask!=null && wakeStep==WakeStep.Confirm,"ignore audio started before preview");
         await HearWake("确认执行",wechatAccount);

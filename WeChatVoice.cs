@@ -81,7 +81,7 @@ partial class Desk {
             messageStamp=DesktopActions.InputStamp();
             voiceJob=null;
             ArmWake(WakeStep.Confirm,contact);consentClock.Restart();
-            UpdateSpeech("发给「"+task.Name+"」 · "+ConfirmSeconds+" 秒内有效","「"+task.Body+"」\n请核对微信联系人，明确说「确认发送」。也可说「修改内容」或「取消」。");
+            UpdateSpeech("发给「"+task.Name+"」","「"+task.Body+"」\n请核对微信联系人，明确说「确认发送」。也可说「修改内容」或「取消」。");
         }catch(Exception ex){
             if(voiceJob!=job)return;
             voiceJob=null;messageTask=null;ResetWake();

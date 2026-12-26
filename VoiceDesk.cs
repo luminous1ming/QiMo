@@ -17,7 +17,7 @@ partial class Desk {
     HwndSource voiceSource;
     Window overlay;
     bool hotLive,stopLive,dictate,external,settingText;
-    string lastSource="",voiceText="",voiceState="等待指令",voiceDetail="试试「鼠标移到搜索」，再说「点击」。打开唤醒后，可以连续说指令。",packageStatus="";
+    string voiceText="",voiceState="等待指令",voiceDetail="输入一句指令或点选示例，先看栖模会做什么。",packageStatus="";
     int heldKey;
     WindowRef chosen,lockedTarget,commandOrigin;
     MouseStart lockedMouse;
@@ -48,6 +48,7 @@ partial class Desk {
                 if(micLabel!=null)micLabel.Text=$"正在听   {voiceWatch.Elapsed.TotalSeconds:0.0} s";
             }
             if(pending!=null && !activeVoice && consentClock.Elapsed.TotalSeconds>=ConfirmSeconds)CancelVoice("确认已过期，请重新发出指令。");
+            UpdateCountdown();
             if(overlay!=null && !WakeWaiting && !activeVoice && pending==null && toastClock.Elapsed.TotalSeconds>5)HideSpeech();
             if(overlay!=null && wakeStep==WakeStep.Command && !activeVoice && pending==null && messageTask==null
                 && toastClock.Elapsed.TotalSeconds>5 && toastControls.Visibility==Visibility.Visible){
@@ -73,7 +74,7 @@ partial class Desk {
         return IntPtr.Zero;
     }
     void HideSpeech(){
-        var old=overlay;overlay=null;toastText=null;toastRun=null;toastControls=null;old?.Close();
+        var old=overlay;overlay=null;toastText=toastCount=null;toastRun=null;toastControls=null;old?.Close();
     }
     void CloseVoice(){
         SystemEvents.SessionSwitch-=OnSessionSwitch;
@@ -85,8 +86,8 @@ partial class Desk {
         voiceSource?.RemoveHook(VoiceMessage);
         decoder.Dispose();
     }
-    void UpdateSpeech(string state,string message){
-        voiceState=state;voiceDetail=message;
+    void UpdateSpeech(string state,string message,MouseOrder example=null,VoicePlan needsTarget=null){
+        voiceState=state;voiceDetail=message;mouseExample=example;awaitingTarget=needsTarget;
         if(shuttingDown)return;
         bool busy=activeVoice, waiting=pending!=null && !busy;
         if(busy||waiting||WakeWaiting){
@@ -94,26 +95,25 @@ partial class Desk {
             voiceTicker.Start();
         }else if(stopLive){UnregisterHotKey(voiceHandle,StopId);stopLive=false;}
         if(page==6){
-            if(voiceInfo!=null)voiceInfo.Text=message;
-            if(voiceCaption!=null)voiceCaption.Text=state;
+            UpdatePreview();
             if(voiceBox!=null){
                 voiceBox.IsReadOnly=busy;
                 if(voiceBox.Text!=voiceText){
                     settingText=true;voiceBox.Text=voiceText;settingText=false;
                 }
             }
-            if(voiceRun!=null)voiceRun.IsEnabled=waiting;
             if(voicePlanButton!=null)voicePlanButton.IsEnabled=!busy && !string.IsNullOrWhiteSpace(voiceText);
             if(micButton!=null)micButton.IsEnabled=voiceJob==null;
             if(micLabel!=null)micLabel.Text=recorder==null?"按住说话":"正在听…";
         }
-        if(!external && !WakeWaiting)return;
+        if(!external && !WakeWaiting){UpdateCountdown(true);return;}
         if(overlay==null){
             toastText=Txt("",14,Ink,false,true);
-            toastRun=Btn("执行",()=>_=ExecuteVoice(),"main","play",13,12,7);
+            toastCount=Txt("",13,Teal,true);
+            toastRun=Btn("执行",ConfirmByButton,"main","play",13,12,7);
             var cancel=Btn("取消",()=>CancelVoice(),"line",null,13,10,7);
             var end=Btn("结束会话",()=>CancelVoice("会话已结束。",true),"warn",null,13,10,7);
-            toastControls=H(toastRun,cancel.Gap(8),end.Gap(8)).Place(HorizontalAlignment.Right).Gap(0,8);
+            toastControls=Row("* a",toastCount,H(toastRun,cancel.Gap(8),end.Gap(8))).Gap(0,8);
             var area=SystemParameters.WorkArea;
             overlay=new Window{Title="栖模语音",ShowActivated=false,ShowInTaskbar=false,WindowStyle=WindowStyle.None,
                 AllowsTransparency=true,Background=Brushes.Transparent,Topmost=true,Width=Math.Min(470,area.Width),
@@ -122,14 +122,16 @@ partial class Desk {
                     toastControls),"White",14,18,14,"#80B8A9")};
             overlay.Left=area.Left+(area.Width-overlay.Width)/2;overlay.Top=area.Top+18;
             overlay.PreviewKeyDown+=(o,e)=>{if(e.Key==Key.Escape)CancelVoice("已停止",true);};
-            overlay.Closed+=(o,e)=>{if(overlay==o){overlay=null;toastText=null;toastRun=null;if(activeVoice||pending!=null||WakeWaiting)CancelVoice("已停止",true);}};
+            overlay.Closed+=(o,e)=>{if(overlay==o){overlay=null;toastText=toastCount=null;toastRun=null;if(activeVoice||pending!=null||WakeWaiting)CancelVoice("已停止",true);}};
             overlay.Show();
         }
-        string hint=waiting?(WakeWaiting?"\n直接说「确认执行」或「取消」。":"\n点执行，或再按住快捷键说「确认执行」。"):"";
+        string hint=waiting?"\n"+ConfirmationHint():"";
         if((busy||waiting||WakeWaiting)&&stopLive)hint+="  Ctrl+Alt+X 停止";
-        toastText.Text=state+(WakeWaiting?"  ·  说「结束」退出":"")+"\n"+message+hint;
+        var popupMessage=needsTarget==null?message:"请在「语音操作」页选择目标窗口。";
+        toastText.Text=state+(WakeWaiting?"  ·  说「结束」退出":"")+"\n"+popupMessage+hint;
         toastControls.Visibility=Visibility.Visible;
-        toastRun.Visibility=waiting?Visibility.Visible:Visibility.Collapsed;
+        toastRun.Visibility=CanConfirmByButton?Visibility.Visible:Visibility.Collapsed;
+        UpdateCountdown(true);
         toastClock.Restart();voiceTicker.Start();
     }
     void CancelVoice(string msg="任务已取消。",bool end=false){
@@ -175,9 +177,10 @@ partial class Desk {
         pending=null;
         using var job=voiceJob=new CancellationTokenSource(TimeSpan.FromSeconds(45));
         try{
-            pointer??=DesktopActions.MouseOrigin(DesktopActions.GetForegroundWindow());
             bool fromWake=wakeCommand!=null;
-            if(data!=null || fromWake){
+            bool spoken=data!=null || fromWake;
+            if(spoken){
+                pointer??=DesktopActions.MouseOrigin(DesktopActions.GetForegroundWindow());
                 string text=wakeCommand;
                 if(!fromWake){
                     UpdateSpeech("正在本机识别",cfg.WindowsSpeech?"Windows 简体中文":"SenseVoice Small  ·  CPU");
@@ -193,7 +196,7 @@ partial class Desk {
                 var control=VoicePlan.Parse(text).Op;
                 if(previous!=null && control==VoiceOp.Stop){CancelVoice();return;}
                 if(previous!=null && control==VoiceOp.Confirm){
-                    if(consentClock.Elapsed.TotalSeconds>=45)throw new IOException("确认已过期，请重新发出指令。");
+                    if(consentClock.Elapsed.TotalSeconds>=ConfirmSeconds)throw new IOException("确认已过期，请重新发出指令。");
                     if(commandOrigin!=null && commandOrigin!=target)throw new IOException("目标窗口已变化，确认已作废。");
                     voiceJob=null;pending=previous;lockedTarget=before;
                     await ExecuteVoice();return;
@@ -208,6 +211,13 @@ partial class Desk {
             }
             if(job!=voiceJob)return;
             job.Token.ThrowIfCancellationRequested();
+            // The example button and the local push-to-talk button are never mouse targets.
+            if(plan.Op==VoiceOp.Mouse && (!spoken || (!fromWake && !external) || (page==6 && pointer.Foreground==voiceHandle))){
+                voiceJob=null;
+                lockedMouse=null;lockedTarget=commandOrigin=null;visualTarget=null;
+                UpdateSpeech("鼠标指令 · 仅预览",plan.Summary,plan.Mouse);
+                return;
+            }
             commandOrigin=target;
             if(plan.Op==VoiceOp.Focus && plan.Data!="")target=DesktopActions.Resolve(plan.Data);
             if(plan.Op==VoiceOp.Mouse){
@@ -223,21 +233,13 @@ partial class Desk {
                 if(plan.Op==VoiceOp.Unknown && !engine.Ready)reason+=" 也可先加载本地对话模型。";
                 UpdateSpeech("未执行",reason);return;
             }
-            if(plan.NeedsWindow && target==null){
-                UpdateSpeech("请选择目标窗口","可在目标窗口按住 Ctrl+Alt+Q 说话，或在下方选择窗口后重新预览。");return;
-            }
             if(external && plan.Data.Length>100){
-                UpdateSpeech("请在语音操作页核对","文字较长，已保留识别结果。请在主窗口手动确认。");return;
+                UpdateSpeech("请在语音操作页核对","文字较长，已保留识别结果。请在主窗口重新预览。");return;
             }
-            lockedTarget=plan.NeedsWindow?target:null;
-            pending=plan;consentClock.Restart();voiceTicker.Start();
-            if((data!=null || fromWake) && cfg.VoiceDirect && plan.Quick){
-                await ExecuteVoice();return;
+            if(plan.NeedsWindow && target==null){
+                UpdateSpeech("请选择目标窗口",plan.Summary,needsTarget:plan);return;
             }
-            if(WakeWaiting)ArmWake(WakeStep.Confirm,commandOrigin);
-            lastSource=plan.Inferred?"本地模型建议":"待确认";
-            string summary=(plan.Inferred?"听到「"+voiceText+"」\n":"")+(lockedTarget==null?"":"目标  "+lockedTarget.Label+"\n")+plan.Summary;
-            UpdateSpeech(lastSource+" · "+ConfirmSeconds+" 秒内有效",summary);
+            await StageVoice(plan,target,spoken);
         }catch(Exception e){
             if(job==voiceJob){voiceJob=null;UpdateSpeech("未执行",job.IsCancellationRequested?"识别或规划超时。":Friendly(e));}
         }
@@ -245,7 +247,7 @@ partial class Desk {
     async Task ExecuteVoice(){
         if(pending==null || activeVoice || shuttingDown || WakeExpired())return;
         ResetWake();
-        if(consentClock.Elapsed.TotalSeconds>=45){CancelVoice("确认已过期。");return;}
+        if(consentClock.Elapsed.TotalSeconds>=ConfirmSeconds){CancelVoice("确认已过期。");return;}
         var plan=pending;pending=null;
         var target=lockedTarget;lockedTarget=null;
         var pointer=lockedMouse;lockedMouse=null;
@@ -265,7 +267,8 @@ partial class Desk {
                 if(voiceJob!=action)return;
                 ResetWake();
                 visualTarget=mark;voiceJob=null;
-                UpdateSpeech("请核对鼠标位置","已移到「"+plan.Mouse.Name+"」的候选位置。正确请在 45 秒内说「点击」，也可重新描述或说「取消」。");
+                UpdateSpeech("请核对鼠标位置","已移到「"+plan.Mouse.Name+"」的候选位置。"+
+                    (WakeWaiting?"正确请在 45 秒内说「点击」，也可重新描述或说「取消」。":"位置正确后请手动单击。"));
                 return;
             }
             popup?.Hide();
@@ -361,41 +364,27 @@ partial class Desk {
             Background=Brushes.Transparent,BorderThickness=new Thickness(0),FontSize=15,Foreground=B(Ink),MaxLength=1000};
         voiceBox.TextChanged+=(o,e)=>{
             if(settingText||activeVoice)return;
-            ResetWake();messageTask=null;voiceText=voiceBox.Text;pending=null;lockedTarget=null;external=false;HideSpeech();
-            UpdateSpeech("已编辑","点击「预览」重新解析。");
+            ResetWake();messageTask=null;voiceText=voiceBox.Text;pending=null;lockedTarget=commandOrigin=null;
+            lockedMouse=null;visualTarget=null;external=false;HideSpeech();
+            UpdateSpeech("已编辑","按 Enter 或点「预览」查看操作。");
         };
         voiceBox.PreviewKeyDown+=(o,e)=>{if(e.Key==Key.Enter && !activeVoice){e.Handled=true;SuggestVoice(voiceBox.Text);}};
         voicePlanButton=Btn("预览",()=>SuggestVoice(voiceBox.Text),"soft","play",13,12,9);
-        var commands=new WrapPanel();
-        foreach(var example in dictate?new[]{"明天下午三点开会","打开计算器"}:new[]{"点击","右击","双击","往上滑","下滑","点那块","点右上角那个齿轮","鼠标移到搜索","向右移50像素","点击刷新","打开 ChatGPT","打开微信"})
-            commands.Children.Add(Btn(example,()=>SuggestVoice(example),"line",null,12,7,6).Gap(0,0,6,6));
+        WrapPanel Examples(params string[] items){
+            var panel=new WrapPanel();
+            foreach(var example in items)
+                panel.Children.Add(Btn(example,()=>SuggestVoice(example),"line",null,12,7,6).Gap(0,0,6,6));
+            return panel;
+        }
+        var commands=dictate?V(Examples("明天下午三点开会","打开计算器")):V(
+            Examples("打开计算器","打开微信","打开 ChatGPT","点击刷新"),
+            Examples("点击","右击","双击","往上滑","下滑","点那块","鼠标移到搜索","向右移50像素","点右上角那个齿轮"));
         var left=Box(V(top,micButton.Gap(0,18,0,8),
             Txt(hotLive?"全局按住 Ctrl + Alt + Q，在目标窗口说话。":"按住上方按钮或本窗口 F8，松开后识别。",12,Dim,false,true),
-            Txt("识别结果  /  支持文字指令",13,Ink,true).Gap(0,19,0,8),
+            Row("* a",Txt(dictate?"听写内容":"语音或文字指令",13,Ink,true),Txt("Enter 预览",12,Dim)).Gap(0,19,0,8),
             Box(Row("* a",voiceBox,voicePlanButton),"#F8FBFA",10,9,7,Rule),
-            Txt("示例",13,Ink,true).Gap(0,16,0,8),commands),"White",14,18,17,Rule);
-        var targets=new ComboBox{FontSize=13,Padding=M(7,6),Foreground=B(Ink),HorizontalContentAlignment=HorizontalAlignment.Stretch};
-        targets.Items.Add("从目标窗口按全局快捷键，或在此选择");
-        foreach(var t in DesktopActions.Windows()){
-            targets.Items.Add(t);
-            if(t==chosen)targets.SelectedItem=t;
-        }
-        if(targets.SelectedIndex<0){chosen=null;targets.SelectedIndex=0;}
-        targets.SelectionChanged+=(o,e)=>{
-            CancelVoice();
-            chosen=targets.SelectedItem as WindowRef;
-            pending=null;external=false;HideSpeech();UpdateSpeech("已切换目标","请重新预览指令。");
-        };
-        voiceCaption=Txt(voiceState,14,Teal,true,true);
-        voiceInfo=Txt(voiceDetail,14,Ink,false,true);
-        voiceRun=Btn("确认执行",()=>_=ExecuteVoice(),"main","check",14,15,10);
-        var preview=Scroll(voiceInfo.Gap(0,9));preview.MinHeight=87;preview.MaxHeight=175;
-        var right=Box(V(Row("* a",Txt("操作目标",16,Ink,true),
-                Btn("刷新",()=>{if(!activeVoice){CancelVoice();Render(true);}},"flat","refresh",12,6,5)),
-            targets.Gap(0,12,0,10),Txt("鼠标作用于前台窗口。按外观找图标时只移动指针，核对后说「点击」。",12,Dim,false,true),
-            Box(V(voiceCaption,preview),"#EAF6F0",11,13,12).Gap(0,16,0,12),
-            voiceRun,Txt("待确认时说「确认执行」。微信消息请核对后说「确认发送」。说「结束」或按 Ctrl + Alt + X 退出会话。",12,Dim,false,true).Gap(0,10)),
-            "White",14,18,17,Rule);
+            Txt("点选示例预览",13,Ink,true).Gap(0,16,0,8),commands),"White",14,18,17,Rule);
+        var right=PreviewPanel();
         var ready=VoicePack.Ready(VoicePack.Folder(cfg));
         packInfo=Txt(packageStatus!=""?packageStatus:ready?"SenseVoice Small · 已安装，首次识别时校验":"约 240 MB，下载后可离线使用",12,Dim,false,true);
         var settings=V(Row("* a",V(Txt("离线语音识别",15,Ink,true),packInfo.Gap(0,6)),
@@ -417,7 +406,7 @@ partial class Desk {
             UpdateSpeech("等待指令",cfg.VoiceDirect?"唤醒后可直接打开应用、操作窗口和控制鼠标。":"语音指令将在确认后执行。");};
         var options=Row("a * a",direct,Txt("唤醒后可直接操作鼠标、打开应用或切换窗口。输入文字仍需确认。",12,Dim,false,true).Gap(10,0,10),hot);
         var wake=WakePanel();
-        UpdateSpeech(voiceState,voiceDetail);
+        UpdateSpeech(voiceState,voiceDetail,mouseExample,awaitingTarget);
         return V(title,wake,options.Gap(4,13,4,15),Row("1.1* *",left.Gap(0,0,14),right),Box(settings,"White",14,19,17,Rule).Gap(0,15),
             Txt("「打开微信」优先使用已登录窗口。「登录新微信」请求新的登录窗口。连续说「给小明发消息」和正文，核对后说「确认发送」。微信界面只在本机识别。",12,Dim,false,true).Gap(1,12));
     }
